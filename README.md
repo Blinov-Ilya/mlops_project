@@ -50,4 +50,4 @@ flowchart LR
 3. Скопируйте `Ticket ID` из таблицы. В `Swagger API` откройте `GET /tickets/{ticket_id}`, нажмите `Try it out`, вставьте ID и нажмите `Execute`. Ожидается ответ `200` с исходным текстом и категорией `card_swallowed`.
 4. Dagster пересчитывает дневные количества раз в минуту по UTC. Для ручного запуска откройте `refresh_daily_counts` → `Launchpad` → `Launch Run`. После успешного запуска обновите дашборд `Card Queue` в Grafana. Новое обращение прибавит единицу к серии `card_swallowed` за сегодня.
 
-Краткое описание проекта — [one-pager.pdf](one-pager.pdf). Редактируемый исходник — [one-pager.md](one-pager.md).
+Краткое описание проекта — [one-pager.pdf](one-pager.pdf).
