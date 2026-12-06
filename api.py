@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from kafka import KafkaProducer
 from kafka.errors import KafkaError
 from psycopg.rows import dict_row
@@ -38,23 +39,24 @@ async def lifespan(app: FastAPI):
         max_block_ms=5000,
     )
     app.state.producer = producer
-    try:
-        yield
-    finally:
-        producer.close()
+    yield
+    producer.close()
 
 
 app = FastAPI(title='Card Queue', lifespan=lifespan)
+
+
+@app.exception_handler(KafkaError)
+async def kafka_unavailable(request: Request, error: KafkaError):
+    return JSONResponse(status_code=503, content={'detail': 'Could not queue the ticket'})
 
 
 @app.post('/tickets', response_model=AcceptedTicket, status_code=202)
 def submit_ticket(ticket: NewTicket, request: Request):
     ticket_id = str(uuid4())
     payload = {'ticket_id': ticket_id, 'text': ticket.text}
-    try:
-        request.app.state.producer.send('tickets', key=ticket_id.encode(), value=payload).get(timeout=5)
-    except KafkaError as error:
-        raise HTTPException(status_code=503, detail='Could not queue the ticket') from error
+    delivery = request.app.state.producer.send('tickets', key=ticket_id.encode(), value=payload)
+    delivery.get(timeout=5)
     return {'ticket_id': ticket_id}
 
 

@@ -28,26 +28,16 @@ def wait_for_result(ticket_id):
 
 
 def submit_ticket(text):
-    try:
-        response = requests.post(f'{API_URL}/tickets', json={'text': text}, timeout=12)
-        response.raise_for_status()
-        ticket_id = response.json()['ticket_id']
-    except requests.RequestException:
-        st.error('Could not submit the ticket. Try again in a moment.')
-        return
-
-    try:
-        with st.spinner('Processing'):
-            result = wait_for_result(ticket_id)
-    except requests.RequestException:
-        st.error(f'Could not fetch the prediction. Ticket ID: {ticket_id}')
-        return
-
+    response = requests.post(f'{API_URL}/tickets', json={'text': text}, timeout=12)
+    response.raise_for_status()
+    ticket_id = response.json()['ticket_id']
+    st.caption(f'Ticket ID: {ticket_id}')
+    with st.spinner('Processing'):
+        result = wait_for_result(ticket_id)
     if result is None:
-        st.info(f'The ticket is still in the queue. Refresh history in a moment. Ticket ID: {ticket_id}')
-        return
-
-    st.success(f'Suggested queue: {QUEUES[result["category"]]}')
+        st.info('The ticket is still in the queue. Refresh history in a moment.')
+    else:
+        st.success(f'Suggested queue: {QUEUES[result["category"]]}')
 
 
 def show_history():
@@ -55,33 +45,29 @@ def show_history():
     st.caption('Latest 200 completed tickets. Dates are in UTC.')
     st.button('Refresh history')
 
-    try:
-        response = requests.get(f'{API_URL}/tickets', timeout=3)
-        response.raise_for_status()
-    except requests.RequestException:
-        st.error('Could not load ticket history.')
-        return
-
+    response = requests.get(f'{API_URL}/tickets', timeout=3)
+    response.raise_for_status()
     history = pd.DataFrame(response.json())
     if history.empty:
         st.info('Completed tickets will appear here.')
         return
 
     history['created_at'] = pd.to_datetime(history['created_at'], format='ISO8601', utc=True)
-    history['Day'] = history['created_at'].dt.floor('D').dt.tz_localize(None)
+    history['Day'] = history['created_at'].dt.date
+    history['Queue'] = history['category'].map(QUEUES)
     dates, queues = st.columns(2)
     period = dates.date_input('Date range (UTC)', value=(history['Day'].min(), history['Day'].max()))
     selected = queues.multiselect('Queues', list(QUEUES), format_func=QUEUES.get)
 
     if len(period) == 2:
-        history = history[history['Day'].dt.date.between(*period)]
+        history = history[history['Day'].between(*period)]
     if selected:
         history = history[history['category'].isin(selected)]
     if history.empty:
         st.info('No tickets match these filters.')
         return
 
-    history = history.assign(Queue=history['category'].map(QUEUES)).rename(columns={
+    history = history.rename(columns={
         'created_at': 'Received (UTC)', 'text': 'Ticket', 'ticket_id': 'Ticket ID',
     })
     st.dataframe(history[['Received (UTC)', 'Ticket', 'Queue', 'Ticket ID']], hide_index=True)
@@ -93,6 +79,13 @@ def show_history():
     by_day.bar_chart(history.groupby('Day').size().rename('Tickets'))
 
 
+def show_section(render, error_message, *args):
+    try:
+        render(*args)
+    except requests.RequestException:
+        st.error(error_message)
+
+
 st.set_page_config(page_title='Card Queue', layout='wide')
 st.title('Card Queue')
 st.link_button('Swagger API', os.environ['SWAGGER_URL'])
@@ -101,10 +94,9 @@ with st.form('new_ticket'):
     text = st.text_area('Bank support ticket', placeholder='The ATM kept my card', max_chars=1000)
     sent = st.form_submit_button('Suggest a queue')
 
-if sent:
-    if text.strip():
-        submit_ticket(text)
-    else:
-        st.warning('Enter the ticket text.')
+if sent and not text.strip():
+    st.warning('Enter the ticket text.')
+elif sent:
+    show_section(submit_ticket, 'Ticket request failed. Refresh history to check its status.', text)
 
-show_history()
+show_section(show_history, 'Could not load ticket history.')
